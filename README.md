@@ -52,6 +52,7 @@ While changing the website, `npm run dev` in `web/` gives a live preview at http
 - **Staff accounts** – admin creates accounts with a **temporary password**; each person must choose their own at first login (More → Change my password any time). Admin resets also give a temporary password. The last active admin can't be switched off or demoted.
 - **Someone leaving** – More → Staff → the person: **Open jobs → Move all to…** hands their unfinished jobs to someone else in one step (reports a technician already submitted stay theirs), then switch **Active** off. All their past jobs, reports, photos and incentive stay.
 - **Installed models** – Incentive tab → Installed models: count of systems installed per model and single/double door for any period. Admin can let salesmen see it (More → Settings).
+- **Money is admin-only** – technicians (and salesmen) never see incentive amounts, rates, job limits or adjustments: no Incentive tab, no incentive section on jobs, and the server doesn't even send them. Only the admin sees the Incentive tab, statements and Excel.
 - **Incentive** – per technician on each completed job:
   `base rate for job type (senior or junior)` + `extra situations x qty (welding, after-hours, outstation…, senior/junior amounts)` + `admin adjustments with reason` (for one-off special cases, can be negative).
   Technician grade is frozen at completion, so promotions don't change past incentive. Rates are edited under More > Job types & incentive rates.

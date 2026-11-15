@@ -208,7 +208,7 @@ export function JobView({ id, onChanged }: { id: number; onChanged?: () => void 
           {job.job_no} · {job.job_type}
           {job.contract_id ? ' · Service contract' : ''}
         </Muted>
-        {!!job.under_warranty && <span className="font-bold text-warn">Under warranty – no incentive</span>}
+        {!!job.under_warranty && isStaff && <span className="font-bold text-warn">Under warranty – no incentive</span>}
         <Row label="Schedule" value={`${niceDate(job.scheduled_date)} ${job.scheduled_time ?? ''}`} />
         <Row label="Model / brand" value={[job.product_model, job.product_variant, job.product_brand].filter(Boolean).join(' · ')} />
         {job.inv_do_no && <Row label="INV / DO No." value={job.inv_do_no} />}

@@ -271,7 +271,14 @@ export function createApp(db, { photosDir = path.resolve(process.env.DATA_DIR ||
   );
 
   // ---------- Job types & extra situations (rates) ----------
-  app.get('/api/job-types', wrap(() => db.prepare('SELECT * FROM job_types ORDER BY id').all()));
+  // Technicians get no money information at all: job types and extra situations come without rates.
+  app.get(
+    '/api/job-types',
+    wrap((req) => {
+      const rows = db.prepare('SELECT * FROM job_types ORDER BY id').all();
+      return req.user.role === 'technician' ? rows.map(({ senior_rate, junior_rate, incentive_cap, ...open }) => open) : rows;
+    })
+  );
   app.post(
     '/api/job-types',
     requireRole('admin'),
@@ -304,7 +311,13 @@ export function createApp(db, { photosDir = path.resolve(process.env.DATA_DIR ||
     })
   );
 
-  app.get('/api/extra-items', wrap(() => db.prepare('SELECT * FROM extra_items ORDER BY id').all()));
+  app.get(
+    '/api/extra-items',
+    wrap((req) => {
+      const rows = db.prepare('SELECT * FROM extra_items ORDER BY id').all();
+      return req.user.role === 'technician' ? rows.map(({ senior_amount, junior_amount, ...open }) => open) : rows;
+    })
+  );
   app.post(
     '/api/extra-items',
     requireRole('admin'),
@@ -936,8 +949,8 @@ export function createApp(db, { photosDir = path.resolve(process.env.DATA_DIR ||
       const from = req.query.from || `${today().slice(0, 7)}-01`;
       const to = req.query.to || today();
       if (!isValidDate(from) || !isValidDate(to)) fail(400, 'Dates must be YYYY-MM-DD');
-      const techId = req.user.role === 'technician' ? req.user.id : req.query.technician_id ? Number(req.query.technician_id) : null;
-      if (req.user.role === 'salesman') fail(403, 'Not allowed for your role');
+      if (req.user.role !== 'admin') fail(403, 'Not allowed for your role');
+      const techId = req.query.technician_id ? Number(req.query.technician_id) : null;
       return incentiveReport(db, from, to, techId);
     })
   );
@@ -1340,9 +1353,8 @@ function jobDetail(db, job, user) {
   full.sign_off_id = owner?.id ?? null;
   full.sign_off_name = owner?.name ?? null;
   full.can_sign_off = isOwner(db, full, user);
-  if (user.role !== 'salesman') {
-    const lines = jobIncentive(db, job.id);
-    full.incentive = user.role === 'technician' ? lines.filter((l) => l.technician_id === user.id) : lines;
-  }
+  if (user.role === 'admin') full.incentive = jobIncentive(db, job.id); // money: admin only
+  else delete full.incentive_cap;
+  if (user.role !== 'admin') full.logs = full.logs.filter((l) => l.action !== 'adjustment'); // history lines carry the adjustment amounts
   return full;
 }

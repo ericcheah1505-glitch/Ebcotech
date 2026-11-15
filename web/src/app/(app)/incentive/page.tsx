@@ -9,14 +9,14 @@ import { Chips, Screen } from '@/components/ui';
 // Phone tab "Incentive" (salesmen: "Installed"), with the same Incentive / Installed models switch as the app.
 export default function Incentive() {
   const { user } = useAuth();
-  const isSales = user?.role === 'salesman';
-  const [view, setView] = useState<'incentive' | 'models'>(isSales ? 'models' : 'incentive');
+  const isAdmin = user?.role === 'admin';
+  const [view, setView] = useState<'incentive' | 'models'>(isAdmin ? 'incentive' : 'models');
   const { range, picker } = usePeriod();
   return (
     <>
-      <PageHeader title={isSales ? 'Installed' : 'Incentive'} />
+      <PageHeader title={isAdmin ? 'Incentive' : 'Installed'} />
       <Screen wide>
-        {!isSales && (
+        {isAdmin && (
           <div className="lg:hidden">
             <Chips
               options={[
@@ -29,7 +29,7 @@ export default function Incentive() {
           </div>
         )}
         {picker}
-        {view === 'incentive' ? <IncentiveReportView range={range} /> : <InstalledModelsView range={range} />}
+        {isAdmin && view === 'incentive' ? <IncentiveReportView range={range} /> : <InstalledModelsView range={range} />}
       </Screen>
     </>
   );

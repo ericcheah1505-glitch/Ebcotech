@@ -21,14 +21,15 @@ function useNav() {
   const tabs: NavItem[] = [
     { href: '/', label: 'Today', icon: '🗓', show: true },
     { href: '/jobs/', label: 'Jobs', icon: '🛠', show: true },
-    { href: '/incentive/', label: isSales ? 'Installed' : 'Incentive', icon: isSales ? '🚪' : '💰', show: !isSales || salesInstalled },
+    // Money (incentive) is for the admin only: salesmen see "Installed" when allowed, technicians neither.
+    { href: '/incentive/', label: isAdmin ? 'Incentive' : 'Installed', icon: isAdmin ? '💰' : '🚪', show: isAdmin || (isSales && salesInstalled) },
     { href: '/more/', label: 'More', icon: '☰', show: true },
   ];
   // PC menu: everything one click away.
   const menu: NavItem[] = [
     { href: '/', label: isAdmin ? 'Dashboard' : 'Today', icon: '📊', show: true },
     { href: '/jobs/', label: 'Jobs', icon: '🛠', show: true },
-    { href: '/incentive/', label: 'Incentive', icon: '💰', show: !isSales },
+    { href: '/incentive/', label: 'Incentive', icon: '💰', show: isAdmin },
     { href: '/installed/', label: 'Installed models', icon: '🚪', show: !isSales || salesInstalled },
     { href: '/warranty/', label: 'Warranty follow-up', icon: '🛡', show: staff },
     { href: '/contracts/', label: 'Service contracts', icon: '📄', show: staff },

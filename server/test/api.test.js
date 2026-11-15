@@ -111,9 +111,8 @@ test('full job flow: post, assign, extras, complete, warranty, signature, incent
     assert.equal(r2.total, 40 + 150 + 15); // junior install + welding per person + adjustment
     assert.equal(report.grand_total, 415);
 
-    // Technician only sees their own incentive; salesman sees none
-    const own = await call(tech2, 'GET', '/incentives');
-    assert.deepEqual(own.technicians.map((t) => t.technician_id), [t2]);
+    // Money is for the admin only: technicians and salesmen get no incentive figures anywhere
+    await assert.rejects(call(tech2, 'GET', '/incentives'), /Not allowed/);
     await assert.rejects(call(sales, 'GET', '/incentives'), /Not allowed/);
 
     // Promotion later must not change past incentive
@@ -1214,5 +1213,42 @@ test('security: browser protections on every reply, no framework banner, no inte
   } finally {
     if (before === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = before;
+  }
+});
+
+test('technicians see no money: no incentive, rates, limits or adjustment amounts anywhere', async () => {
+  const { server, call, login, raw } = await setup();
+  try {
+    const admin = await login('admin', 'admin123');
+    const sales = await login('sales1', 'sales123');
+    const tech = await login('tech1', 'tech123');
+    const t1 = (await call(admin, 'GET', '/users')).find((u) => u.username === 'tech1').id;
+    const welding = (await call(admin, 'GET', '/extra-items')).find((e) => e.name === 'Welding work');
+    const job = await call(sales, 'POST', '/jobs', { job_type_id: 1, customer_name: 'Money Co', technician_ids: [t1] });
+    await call(admin, 'PUT', `/jobs/${job.id}`, { incentive_cap: 777 });
+    await call(admin, 'POST', `/jobs/${job.id}/extras`, { extra_item_id: welding.id });
+    await call(admin, 'POST', `/jobs/${job.id}/adjustments`, { technician_id: t1, amount: 33.5, reason: 'Special case' });
+    await finishJob(call, sales, job.id);
+
+    // The admin does see the money
+    const adminView = await call(admin, 'GET', `/jobs/${job.id}`);
+    assert.ok(adminView.incentive?.length);
+    assert.equal(adminView.incentive_cap, 777);
+    assert.ok(adminView.logs.some((l) => l.action === 'adjustment'));
+
+    // The technician gets none of it
+    const view = await call(tech, 'GET', `/jobs/${job.id}`);
+    assert.equal(view.incentive, undefined);
+    assert.equal(view.incentive_cap, undefined);
+    assert.ok(!view.logs.some((l) => l.action === 'adjustment'));
+    const everything = JSON.stringify([view, await call(tech, 'GET', '/job-types'), await call(tech, 'GET', '/extra-items'), await call(tech, 'GET', '/jobs')]);
+    assert.ok(!/33\.5|RM ?\d|senior_rate|junior_rate|senior_amount|junior_amount|incentive/i.test(everything), 'no money wording or figures in anything a technician can fetch');
+    assert.ok((await call(tech, 'GET', '/job-types')).every((t) => t.name && t.warranty_months !== undefined)); // the rest still works
+    assert.ok((await call(tech, 'GET', '/extra-items')).some((e) => e.name === 'Welding work'));
+    await assert.rejects(call(tech, 'GET', '/incentives'), /Not allowed/);
+    assert.equal((await raw(tech, '/export/incentives.xlsx')).status, 403);
+    assert.equal((await raw(tech, '/incentives/statement.pdf')).status, 403);
+  } finally {
+    server.close();
   }
 });

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { doorText } from '@/lib/doors';
 import { api, downloadFile } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { niceDate, todayStr } from '@/lib/format';
@@ -73,7 +74,7 @@ export default function Jobs() {
 
   const sorted = useMemo(() => {
     const val = (j: JobSummary) =>
-      sort.key === 'model' ? [j.product_model, j.product_variant].filter(Boolean).join(' ') : sort.key === 'status' ? (j.submitted_at && j.status === 'in_progress' ? 'waiting' : j.status) : (j[sort.key] ?? '');
+      sort.key === 'model' ? doorText(j) : sort.key === 'status' ? (j.submitted_at && j.status === 'in_progress' ? 'waiting' : j.status) : (j[sort.key] ?? '');
     return [...jobs].sort((a, b) => String(val(a)).localeCompare(String(val(b))) * (sort.asc ? 1 : -1));
   }, [jobs, sort]);
 
@@ -159,7 +160,7 @@ export default function Jobs() {
                     </td>
                     <td className="px-3 py-2">{j.customer_name}</td>
                     <td className="whitespace-nowrap px-3 py-2">{j.inv_do_no ?? ''}</td>
-                    <td className="px-3 py-2">{[j.product_model, j.product_variant].filter(Boolean).join(' ')}</td>
+                    <td className="px-3 py-2">{doorText(j)}</td>
                     <td className="px-3 py-2">{j.job_type}</td>
                     <td className="px-3 py-2">{j.technicians ?? <span className="text-muted">Not assigned</span>}</td>
                     <td className="px-3 py-2">{j.salesman_name ?? ''}</td>

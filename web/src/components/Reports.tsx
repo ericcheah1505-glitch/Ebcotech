@@ -117,7 +117,8 @@ export function IncentiveReportView({ range }: { range: { from: string; to: stri
                     <span className="font-bold">{rm(j.total)}</span>
                   </div>
                   <Muted>
-                    {j.job_type} · done {niceDate(j.completed_at)} · base {rm(j.base)}
+                    {j.job_type}
+                    {j.sets ? ` · ${j.sets} door set${j.sets === 1 ? '' : 's'}` : ''} · done {niceDate(j.completed_at)} · base {rm(j.base)}
                   </Muted>
                   {j.extras.map((e) => (
                     <Muted key={`e${e.id}`}>
@@ -169,7 +170,8 @@ export function IncentiveReportView({ range }: { range: { from: string; to: stri
                           <Link href={jobHref(j.job_id)} className="font-semibold text-primary">
                             {j.job_no}
                           </Link>{' '}
-                          · {j.customer_name} · {j.job_type} · done {niceDate(j.completed_at)}
+                          · {j.customer_name} · {j.job_type}
+                          {j.sets ? ` · ${j.sets} door set${j.sets === 1 ? '' : 's'}` : ''} · done {niceDate(j.completed_at)}
                           {j.adjustments.map((a) => (
                             <div key={a.id} className="text-muted">
                               Adjustment: {a.reason}
@@ -242,8 +244,10 @@ export function InstalledModelsView({ range }: { range: { from: string; to: stri
         <>
           <div className="flex flex-wrap items-center gap-3">
             <Card className="min-w-[220px]">
-              <Muted>{isInstall ? 'Systems installed' : `${typeName ?? 'All'} jobs completed`}</Muted>
-              <span className="text-[26px] font-extrabold">{report.total}</span>
+              <Muted>{isInstall ? 'Door sets installed' : `${typeName ?? 'All'} jobs completed`}</Muted>
+              <span className="text-[26px] font-extrabold">{isInstall ? report.total : report.job_total}</span>
+              {isInstall && <Muted>from {report.job_total} job{report.job_total === 1 ? '' : 's'}</Muted>}
+              {!isInstall && report.total !== report.job_total && <Muted>The numbers per model count every door set installed.</Muted>}
             </Card>
             <Button
               variant="secondary"
@@ -275,7 +279,7 @@ export function InstalledModelsView({ range }: { range: { from: string; to: stri
                           {j.job_no} · {j.customer_name}
                         </div>
                         <Muted>
-                          Done {niceDate(j.completed_at)}
+                          {j.sets ? `${j.sets} set${j.sets === 1 ? '' : 's'} · ` : ''}Done {niceDate(j.completed_at)}
                           {j.inv_do_no ? ` · INV/DO ${j.inv_do_no}` : ''}
                           {jobTypeId === 0 ? ` · ${j.job_type}` : ''}
                         </Muted>

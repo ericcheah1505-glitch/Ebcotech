@@ -182,6 +182,8 @@ function migrate(db) {
   // Service report fields (matching the paper SERVICE REPORT form).
   addColumn(db, 'jobs', 'product_model', 'TEXT'); // HH150 EASY, HH100, ... or free text
   addColumn(db, 'jobs', 'product_variant', 'TEXT'); // SINGLE / DOUBLE door, for models that have both
+  addColumn(db, 'jobs', 'single_sets', 'INTEGER'); // installation jobs: number of single door sets
+  addColumn(db, 'jobs', 'double_sets', 'INTEGER'); // installation jobs: number of double door sets
   addColumn(db, 'jobs', 'product_brand', 'TEXT'); // GEWALT (house brand) or free text
   addColumn(db, 'jobs', 'inv_do_no', 'TEXT');
   addColumn(db, 'jobs', 'site_contact', 'TEXT');

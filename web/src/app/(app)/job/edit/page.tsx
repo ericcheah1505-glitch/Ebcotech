@@ -5,11 +5,12 @@ import { Suspense, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { DOOR_VARIANTS, HOUSE_BRAND, PRODUCT_BRANDS, PRODUCT_MODELS, VARIANT_MODELS } from '@/lib/catalog';
+import { hasSets, MAX_DOOR_SETS, usesDoorSets } from '@/lib/doors';
 import { niceDate, todayStr } from '@/lib/format';
 import type { JobDetail, JobSummary, JobType, User } from '@/lib/types';
 import { PageHeader } from '@/components/AppShell';
 import { ChoiceWithOther } from '@/components/ChoiceWithOther';
-import { Button, Card, Chips, DateField, Field, Loading, Muted, Screen, Title, Toggle } from '@/components/ui';
+import { Button, Card, Chips, DateField, Field, Label, Loading, Muted, Screen, Stepper, Title, Toggle } from '@/components/ui';
 import { WarrantyChoice } from '@/components/WarrantyChoice';
 
 function EditJob() {
@@ -43,6 +44,10 @@ function EditJob() {
   const [teamNeeded, setTeamNeeded] = useState('');
   const [model, setModel] = useState<string | null>(null);
   const [variant, setVariant] = useState<string | null>(null);
+  const [singleSets, setSingleSets] = useState(0);
+  const [doubleSets, setDoubleSets] = useState(0);
+  // Editing an installation job posted before door sets were counted: it may be saved without them.
+  const [oldWithoutSets, setOldWithoutSets] = useState<number | null>(null); // that job's type
   const [brand, setBrand] = useState<string | null>(id ? null : HOUSE_BRAND);
   const [invDo, setInvDo] = useState('');
   const [siteContact, setSiteContact] = useState('');
@@ -74,6 +79,9 @@ function EditJob() {
           setTeamNeeded(j.team_size == null ? '' : String(j.team_size));
           setModel(j.product_model);
           setVariant(j.product_variant);
+          setSingleSets(j.single_sets ?? 0);
+          setDoubleSets(j.double_sets ?? 0);
+          if (usesDoorSets(j.job_type) && !hasSets(j)) setOldWithoutSets(j.job_type_id);
           setBrand(j.product_brand);
           setInvDo(j.inv_do_no ?? '');
           setSiteContact(j.site_contact ?? '');
@@ -126,8 +134,12 @@ function EditJob() {
 
   if (!ready) return <Loading />;
 
+  const countsSets = usesDoorSets(types.find((t) => t.id === jobTypeId)?.name);
+  const totalSets = singleSets + doubleSets;
+
   const save = async () => {
     if (!jobTypeId || !customer.trim()) return alert('Job type and customer name are required');
+    if (countsSets && totalSets === 0 && oldWithoutSets !== jobTypeId) return alert('Please enter the number of door sets (single and/or double)');
     setBusy(true);
     try {
       const body = {
@@ -143,6 +155,7 @@ function EditJob() {
         under_warranty: underWarranty,
         product_model: model?.trim() || null,
         product_variant: model && VARIANT_MODELS.includes(model) ? variant : null,
+        ...(countsSets ? { single_sets: singleSets, double_sets: doubleSets } : {}),
         product_brand: brand?.trim() || null,
         inv_do_no: invDo.trim(),
         site_contact: siteContact.trim(),
@@ -178,7 +191,20 @@ function EditJob() {
         )}
         <Chips label="Job type *" options={types.map((t) => ({ value: t.id, label: t.name }))} value={jobTypeId} onChange={setJobTypeId} />
         <ChoiceWithOther label="Model (product type)" options={PRODUCT_MODELS} value={model} onChange={setModel} />
-        {model && VARIANT_MODELS.includes(model) && (
+        {countsSets && (
+          <div className="flex flex-col gap-1">
+            <Label>Number of door sets *</Label>
+            <Card className="gap-3">
+              <Stepper label="Single door" value={singleSets} onChange={setSingleSets} max={MAX_DOOR_SETS} />
+              <Stepper label="Double door" value={doubleSets} onChange={setDoubleSets} max={MAX_DOOR_SETS} />
+              <span className="border-t border-line pt-2 text-[14px] font-bold text-ink">
+                Total: {totalSets} set{totalSets === 1 ? '' : 's'}
+              </span>
+              {oldWithoutSets === jobTypeId && totalSets === 0 && <Muted>This job was posted before door sets were counted. Add them if you like.</Muted>}
+            </Card>
+          </div>
+        )}
+        {!countsSets && model && VARIANT_MODELS.includes(model) && (
           <Chips label="Single or double door" options={DOOR_VARIANTS.map((v) => ({ value: v, label: v === 'SINGLE' ? 'Single' : 'Double' }))} value={variant} onChange={setVariant} />
         )}
         <ChoiceWithOther label="Brand" options={PRODUCT_BRANDS} value={brand} onChange={setBrand} />
@@ -237,8 +263,10 @@ function EditJob() {
         </div>
         {user?.role === 'admin' && (
           <>
-            <Field label="Job incentive limit (RM, optional)" value={cap} onChange={setCap} inputMode="decimal" placeholder="Blank = use job type's limit" />
-            <Muted>For big jobs needing many people: if rates add up to more than this, it is shared equally.</Muted>
+            <Field label={countsSets ? 'Incentive limit per door set (RM, optional)' : 'Job incentive limit (RM, optional)'} value={cap} onChange={setCap} inputMode="decimal" placeholder="Blank = use job type's limit" />
+            <Muted>
+              For big jobs needing many people: if {countsSets ? 'the rates for one set' : 'rates'} add up to more than this, {countsSets ? 'the limit × number of sets' : 'it'} is shared equally.
+            </Muted>
             <Field label="Technicians needed (optional)" value={teamNeeded} onChange={setTeamNeeded} inputMode="numeric" placeholder={`Blank = job type's usual (${types.find((t) => t.id === jobTypeId)?.team_size ?? 1})`} />
             <Muted>Places technicians can fill when they take this job themselves. Only admin can raise it above the usual.</Muted>
             <Chips label="Salesman" options={salesmen.map((s) => ({ value: s.id, label: s.name }))} value={salesmanId} onChange={setSalesmanId} />

@@ -217,6 +217,27 @@ export function DateField({
   );
 }
 
+// A whole number changed with big - and + buttons (door sets).
+export function Stepper({ label, value, onChange, max = 99 }: { label: string; value: number; onChange: (v: number) => void; max?: number }) {
+  const button = 'flex h-11 w-11 items-center justify-center rounded-[10px] bg-line text-[24px] font-bold leading-none text-ink active:opacity-70 disabled:opacity-30';
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <span className="text-[15px] font-semibold text-ink">{label}</span>
+      <div className="flex items-center gap-2">
+        <button type="button" className={button} disabled={value <= 0} aria-label={`One less: ${label}`} onClick={() => onChange(Math.max(0, value - 1))}>
+          −
+        </button>
+        <output className="w-10 text-center text-[20px] font-extrabold text-ink" aria-label={`${label}: ${value}`}>
+          {value}
+        </output>
+        <button type="button" className={button} disabled={value >= max} aria-label={`One more: ${label}`} onClick={() => onChange(Math.min(max, value + 1))}>
+          +
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function Toggle({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
   return (
     <button

@@ -26,7 +26,12 @@ function workings(j) {
     const adj = j.adjustments.map((a) => `Adjustment ${rm(a.amount)} (${esc(a.reason)})`);
     return ['Under warranty – no incentive', ...adj].join(' · ');
   }
-  const parts = [`${j.capped ? 'Share of job limit' : `${cap(j.grade)} rate`} ${rm(j.base)}`];
+  const sets = j.sets > 1 ? `${j.sets} door sets` : '';
+  const parts = [
+    j.capped
+      ? `Share of limit${sets ? ` for ${sets}` : ''} ${rm(j.base)}`
+      : `${cap(j.grade)} rate ${rm(j.rate)}${sets ? ` × ${sets} = ${rm(j.base)}` : ''}`,
+  ];
   for (const e of j.extras) if (e.amount) parts.push(`${esc(e.name)} ×${e.qty} ${rm(e.amount)}${e.note ? ` (${esc(e.note)})` : ''}`);
   for (const a of j.adjustments) parts.push(`Adjustment ${rm(a.amount)} (${esc(a.reason)})`);
   return parts.join(' · ');
@@ -133,7 +138,8 @@ export function statementHtml(report, generatedAt) {
       <tbody class="grand"><tr><td colspan="7" class="r">GRAND TOTAL</td><td class="r">${rm(report.grand_total)}</td></tr></tbody>
     </table>
     <div class="note">Job rates follow the job type and the technician's grade (senior / junior) on the day the job was done.
-      When a job has a limit (e.g. installation RM200) and the team's rates add up to more, the limit is shared equally.
+      Installation rates are paid for every door set (single or double). When there is a limit (e.g. installation RM200 per set) and
+      the team's rates for one set add up to more, the limit times the number of sets is shared equally.
       Under-warranty jobs earn no incentive and are listed at RM0. Team = technicians on the job (how many checked in on site); &#9888; = more than the job type normally needs. Each line can be checked in the system by job no. or INV / DO no.</div>
     <div class="details">
       <h2 style="margin-top:0">Job details per technician</h2>

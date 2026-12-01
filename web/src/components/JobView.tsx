@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, apiBlob } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { hasSets, setsText } from '@/lib/doors';
 import { niceDate, niceDateTime, rm, todayStr } from '@/lib/format';
 import type { ExtraItem, JobDetail, User } from '@/lib/types';
 import { JobPhotos } from './JobPhotos';
@@ -210,7 +211,13 @@ export function JobView({ id, onChanged }: { id: number; onChanged?: () => void 
         </Muted>
         {!!job.under_warranty && isStaff && <span className="font-bold text-warn">Under warranty – no incentive</span>}
         <Row label="Schedule" value={`${niceDate(job.scheduled_date)} ${job.scheduled_time ?? ''}`} />
-        <Row label="Model / brand" value={[job.product_model, job.product_variant, job.product_brand].filter(Boolean).join(' · ')} />
+        <Row label="Model / brand" value={[job.product_model, hasSets(job) ? null : job.product_variant, job.product_brand].filter(Boolean).join(' · ')} />
+        {hasSets(job) && (
+          <Row
+            label="Door sets"
+            value={`${setsText(job)} (${(job.single_sets ?? 0) + (job.double_sets ?? 0)} set${(job.single_sets ?? 0) + (job.double_sets ?? 0) === 1 ? '' : 's'})`}
+          />
+        )}
         {job.inv_do_no && <Row label="INV / DO No." value={job.inv_do_no} />}
         {job.site_contact && <Row label="Site contact" value={job.site_contact} />}
         {job.owner_name && <Row label="Owner" value={job.owner_name} />}
@@ -542,7 +549,10 @@ export function JobView({ id, onChanged }: { id: number; onChanged?: () => void 
           )}
           {job.incentive[0].capped && (
             <Muted>
-              Job limit {rm(job.incentive[0].cap ?? 0)} shared equally by {job.incentive.length} technicians.
+              {job.incentive[0].sets
+                ? `Limit ${rm(job.incentive[0].cap ?? 0)} per door set × ${job.incentive[0].sets} = ${rm((job.incentive[0].cap ?? 0) * job.incentive[0].sets)}`
+                : `Job limit ${rm(job.incentive[0].cap ?? 0)}`}{' '}
+              shared equally by {job.incentive.length} technicians.
             </Muted>
           )}
           {job.incentive.map((l) => (
@@ -553,7 +563,10 @@ export function JobView({ id, onChanged }: { id: number; onChanged?: () => void 
                 </span>
                 <span className="font-extrabold text-success">{rm(l.total)}</span>
               </div>
-              <Muted>Base: {rm(l.base)}</Muted>
+              <Muted>
+                Base: {rm(l.base)}
+                {l.sets && l.earns && !job.incentive![0].capped ? ` (${rm(l.rate)} × ${l.sets} door set${l.sets === 1 ? '' : 's'})` : ''}
+              </Muted>
               {l.extras.map((e) => (
                 <Muted key={e.id}>
                   + {e.name} x{e.qty}: {rm(e.amount)}

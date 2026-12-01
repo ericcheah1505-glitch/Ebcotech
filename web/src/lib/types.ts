@@ -57,6 +57,8 @@ export type JobSummary = {
   submitted_at: string | null;
   product_model?: string | null;
   product_variant?: string | null;
+  single_sets?: number | null; // installation jobs: door sets
+  double_sets?: number | null;
   salesman_name?: string | null;
   job_type: string;
   technicians: string | null;
@@ -66,6 +68,8 @@ export type IncentiveLine = {
   technician_id: number;
   name: string;
   grade: Grade;
+  rate: number; // for one door set
+  sets: number | null; // door sets, when the job records them
   base: number;
   extras: { id: number; name: string; unit: string; qty: number; note: string | null; amount: number }[];
   adjustments: { id: number; amount: number; reason: string }[];
@@ -144,6 +148,8 @@ export type AvailableJob = {
   area: string | null;
   product_model: string | null;
   product_variant: string | null;
+  single_sets: number | null;
+  double_sets: number | null;
   outstation: number;
   team_size: number;
   taken: number;
@@ -219,7 +225,8 @@ export type WarrantyFollowupList = { from: string; to: string; items: WarrantyFo
 export type InstalledReport = {
   from: string;
   to: string;
-  total: number;
+  total: number; // installations count every door set
+  job_total: number;
   by_model: {
     model: string | null;
     variant: string | null;
@@ -233,6 +240,7 @@ export type InstalledReport = {
       inv_do_no: string | null;
       job_type: string;
       technicians: string | null;
+      sets: number | null; // door sets of this job in this group; null for jobs without a set count
     }[];
   }[];
 };
@@ -256,6 +264,7 @@ export type IncentiveReport = {
       customer_name: string;
       job_type: string;
       completed_at: string;
+      sets: number | null;
       base: number;
       extras: IncentiveLine['extras'];
       adjustments: IncentiveLine['adjustments'];

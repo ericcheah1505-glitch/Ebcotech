@@ -1,5 +1,6 @@
 // Excel downloads for the office: job list, incentive (summary + per-job breakdown), installed models.
 import ExcelJS from 'exceljs';
+import { doorText } from './doors.js';
 
 const STATUS = {
   pending: 'Unassigned',
@@ -30,7 +31,7 @@ export async function jobsWorkbook(jobs) {
     ['Customer', 'customer_name', 28],
     ['INV / DO No.', 'inv_do_no', 14],
     ['Job type', 'job_type', 22],
-    ['Model', 'model', 20],
+    ['Model', 'model', 30],
     ['Address', 'address', 32],
     ['Technicians', 'technicians', 22],
     ['Salesman', 'salesman_name', 16],
@@ -41,7 +42,7 @@ export async function jobsWorkbook(jobs) {
   for (const j of jobs) {
     ws.addRow({
       ...j,
-      model: [j.product_model, j.product_variant].filter(Boolean).join(' '),
+      model: doorText(j),
       status: j.status === 'in_progress' && j.submitted_at ? 'Waiting salesman' : STATUS[j.status] ?? j.status,
     });
   }
@@ -70,6 +71,7 @@ export async function incentiveWorkbook(report) {
     ['Done on', 'done', 12],
     ['Customer', 'customer_name', 26],
     ['Job type', 'job_type', 22],
+    ['Door sets', 'sets', 10],
     ['Base', 'base', 11, RM],
     ['Extras', 'extras_amount', 11, RM],
     ['Extras detail', 'extras_detail', 30],
@@ -86,6 +88,7 @@ export async function incentiveWorkbook(report) {
         done: j.completed_at?.slice(0, 10),
         customer_name: j.customer_name,
         job_type: j.job_type,
+        sets: j.sets,
         base: j.base,
         extras_amount: j.extras.reduce((s, e) => s + e.amount, 0),
         extras_detail: j.extras.map((e) => `${e.name} x${e.qty}`).join(', '),
@@ -103,13 +106,14 @@ export async function installedWorkbook(report) {
   const sum = sheet(wb, 'By model', [
     ['Model', 'model', 22],
     ['Door', 'variant', 10],
-    ['Count', 'count', 8],
+    ['Count (door sets)', 'count', 18],
   ]);
   for (const g of report.by_model) sum.addRow({ model: g.model ?? 'Not recorded', variant: g.variant ?? '', count: g.count });
   sum.addRow({ model: `Total ${report.from} to ${report.to}`, count: report.total }).font = { bold: true };
   const det = sheet(wb, 'Jobs', [
     ['Model', 'model', 22],
     ['Door', 'variant', 10],
+    ['Sets', 'sets', 7],
     ['Job no.', 'job_no', 13],
     ['Done on', 'done', 12],
     ['Customer', 'customer_name', 26],

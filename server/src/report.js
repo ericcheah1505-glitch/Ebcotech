@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer';
 import { isSignatureImage } from './validate.js';
+import { hasSets } from './doors.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const LOGO_DATA_URI = `data:image/png;base64,${fs.readFileSync(path.join(HERE, '..', 'assets', 'company-logo.png')).toString('base64')}`;
@@ -54,6 +55,15 @@ function choiceRow(options, value, withOthers = true) {
   const v = value?.trim() || '';
   const other = v && !options.includes(v) ? v : '';
   return options.map((o) => box(v === o, esc(o))).join('') + (withOthers ? box(!!other, `OTHERS <span class="fill line-in">${esc(other)}</span>`) : '');
+}
+
+// The "Door" line: ticks follow the number of sets when the job records them (installations).
+function doorRow(job) {
+  return DOOR_VARIANTS.map((v) => {
+    if (!hasSets(job)) return box(job.product_variant === v, `${v} DOOR`);
+    const n = (v === 'SINGLE' ? job.single_sets : job.double_sets) ?? 0;
+    return box(n > 0, `${v} DOOR${n > 0 ? ` <span class="fill">&times; ${Number(n)} set${n > 1 ? 's' : ''}</span>` : ''}`);
+  }).join('');
 }
 
 const time = (stamp) => (stamp ? stamp.slice(11, 16) : '');
@@ -205,7 +215,7 @@ export function reportHtml(job, photos = []) {
     </div>
     <table class="form">
       ${row('Product type :', choiceRow(PRODUCT_MODELS, job.product_model))}
-      ${row('Door :', DOOR_VARIANTS.map((v) => box(job.product_variant === v, `${v} DOOR`)).join(''))}
+      ${row('Door :', doorRow(job))}
       ${row('Product brand :', box(job.product_brand === HOUSE_BRAND, 'HOUSE BRAND GEWALT') + box(!!job.product_brand && job.product_brand !== HOUSE_BRAND, `OTHERS <span class="fill line-in">${job.product_brand && job.product_brand !== HOUSE_BRAND ? esc(job.product_brand) : ''}</span>`))}
       ${row('Job type :', box(isNew, 'NEW') + box(isService, 'SERVICE') + box(!!job.under_warranty, 'WARANTY') + box(false, 'F.O.C') + box(!!otherType, `OTHERS <span class="fill line-in">${esc(otherType)}</span>`))}
       ${row('Working time :', box(!job.night_work && job.status === 'completed', 'NORMAL HOUR') + box(!!job.night_work, `NIGHT WORK FROM <span class="fill line-in" style="min-width:50px">${job.night_work ? time(job.started_at) : ''}</span> UNTIL <span class="fill line-in" style="min-width:50px">${job.night_work ? time(job.completed_at) : ''}</span>`))}

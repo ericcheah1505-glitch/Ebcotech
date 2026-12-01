@@ -189,7 +189,7 @@ export function generateContractJobsIfDue(db, everyMinutes = 60) {
 const JOB_LIST_SQL = `
   SELECT j.id, j.job_no, j.customer_name, j.address, j.scheduled_date, j.scheduled_time, j.status,
          j.kiv_reason, j.kiv_follow_up_date, j.warranty_end, j.completed_at, j.contract_id,
-         j.inv_do_no, j.submitted_at, j.product_model, j.product_variant, j.salesman_id, j.job_type_id,
+         j.inv_do_no, j.submitted_at, j.product_model, j.product_variant, j.single_sets, j.double_sets, j.salesman_id, j.job_type_id,
          jt.name AS job_type, sm.name AS salesman_name,
          (SELECT GROUP_CONCAT(u.name, ', ') FROM job_technicians x JOIN users u ON u.id = x.user_id
            WHERE x.job_id = j.id) AS technicians

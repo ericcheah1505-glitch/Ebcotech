@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from '../src/db.js';
 import { createApp } from '../src/app.js';
+import { statementHtml } from '../src/statement.js';
 import { addMonths, today } from '../src/dates.js';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -14,6 +15,10 @@ async function setup() {
   server.on('close', () => fs.rmSync(photosDir, { recursive: true, force: true }));
   const base = `http://127.0.0.1:${server.address().port}/api`;
   const call = async (token, method, path, body) => {
+    // Installation jobs (job type 1) need door sets; tests about other things get one single door.
+    if (method === 'POST' && path === '/jobs' && body?.job_type_id === 1 && !('single_sets' in body) && !('double_sets' in body)) {
+      body = { ...body, single_sets: 1 };
+    }
     const res = await fetch(base + path, {
       method,
       headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -270,6 +275,7 @@ test('service report fields are saved on posting and completion', async () => {
       technician_ids: [t1],
       product_model: 'HH150 EASY',
       product_variant: 'DOUBLE',
+      double_sets: 1,
       product_brand: 'GEWALT',
       inv_do_no: 'CS-003984',
       site_contact: 'Ahmad 012-3456789',
@@ -369,33 +375,35 @@ test('installed models summary groups completed jobs by model and door type', as
 
     const post = (body) => call(admin, 'POST', '/jobs', { customer_name: 'C', ...body });
     const jobs = [
-      await post({ job_type_id: install.id, product_model: 'HH100', product_variant: 'DOUBLE', technician_ids: [t1] }),
-      await post({ job_type_id: install.id, product_model: 'HH100', product_variant: 'DOUBLE', technician_ids: [t2] }),
-      await post({ job_type_id: install.id, product_model: 'HH100', product_variant: 'SINGLE', technician_ids: [t1] }),
-      await post({ job_type_id: install.id, product_model: 'MAGIC DOOR', technician_ids: [t1] }),
-      await post({ job_type_id: install.id, technician_ids: [t1] }), // no model recorded
+      await post({ job_type_id: install.id, product_model: 'HH100', double_sets: 2, technician_ids: [t1] }),
+      await post({ job_type_id: install.id, product_model: 'HH100', single_sets: 1, double_sets: 1, technician_ids: [t2] }),
+      await post({ job_type_id: install.id, product_model: 'HH100', single_sets: 1, technician_ids: [t1] }),
+      await post({ job_type_id: install.id, product_model: 'MAGIC DOOR', single_sets: 3, technician_ids: [t1] }),
+      await post({ job_type_id: install.id, single_sets: 1, technician_ids: [t1] }), // no model recorded
       await post({ job_type_id: servicing.id, product_model: 'HH100', product_variant: 'DOUBLE', technician_ids: [t1] }),
     ];
     for (const j of jobs) await finishJob(call, admin, j.id);
     await post({ job_type_id: install.id, product_model: 'HH400' }); // not completed: excluded
 
     const r = await call(admin, 'GET', `/reports/installed?job_type_id=${install.id}`);
-    assert.equal(r.total, 5);
+    assert.equal(r.total, 9); // every door set counts
+    assert.equal(r.job_total, 5);
     assert.deepEqual(
       r.by_model.map((g) => [g.model, g.variant, g.count]),
       [
-        ['HH100', 'DOUBLE', 2],
-        ['HH100', 'SINGLE', 1],
-        ['MAGIC DOOR', null, 1],
-        [null, null, 1],
+        ['HH100', 'DOUBLE', 3],
+        ['MAGIC DOOR', 'SINGLE', 3],
+        ['HH100', 'SINGLE', 2],
+        [null, 'SINGLE', 1],
       ]
     );
-    assert.equal(r.by_model[0].jobs.length, 2);
+    assert.deepEqual(r.by_model[0].jobs.map((j) => j.sets).sort(), [1, 2]);
 
     // All job types includes the servicing job
-    assert.equal((await call(admin, 'GET', '/reports/installed')).total, 6);
+    const all = await call(admin, 'GET', '/reports/installed');
+    assert.deepEqual([all.total, all.job_total], [10, 6]);
     // Technician only sees their own jobs; salesman not allowed
-    assert.equal((await call(tech1, 'GET', `/reports/installed?job_type_id=${install.id}`)).total, 4);
+    assert.equal((await call(tech1, 'GET', `/reports/installed?job_type_id=${install.id}`)).total, 7);
     await assert.rejects(call(sales, 'GET', '/reports/installed'), /Not allowed/);
     // Outside the period: nothing
     assert.equal((await call(admin, 'GET', '/reports/installed?from=2020-01-01&to=2020-01-31')).total, 0);
@@ -1248,6 +1256,126 @@ test('technicians see no money: no incentive, rates, limits or adjustment amount
     await assert.rejects(call(tech, 'GET', '/incentives'), /Not allowed/);
     assert.equal((await raw(tech, '/export/incentives.xlsx')).status, 403);
     assert.equal((await raw(tech, '/incentives/statement.pdf')).status, 403);
+  } finally {
+    server.close();
+  }
+});
+
+test('door sets: installation jobs record single and double counts, shown everywhere', async () => {
+  const { db, server, call, login, raw } = await setup();
+  try {
+    const admin = await login('admin', 'admin123');
+    const sales = await login('sales1', 'sales123');
+    const tech1 = await login('tech1', 'tech123');
+    const t1 = (await call(admin, 'GET', '/users')).find((u) => u.username === 'tech1').id;
+    const types = await call(admin, 'GET', '/job-types');
+    const install = types.find((t) => t.name === 'Installation');
+    const servicing = types.find((t) => t.name.startsWith('Servicing'));
+    const post = (body) => call(sales, 'POST', '/jobs', { job_type_id: install.id, customer_name: 'Door Co', ...body });
+    const sets = (j) => [j.single_sets, j.double_sets, j.product_variant];
+
+    // At least one set, whole numbers only
+    await assert.rejects(post({ single_sets: 0, double_sets: 0 }), /number of door sets/);
+    await assert.rejects(post({ single_sets: undefined }), /number of door sets/);
+    for (const bad of [-1, 1.5, 100, 'two']) await assert.rejects(post({ single_sets: bad }), /whole number/);
+    assert.equal((await call(sales, 'GET', '/jobs')).length, 0, 'refused jobs are not saved');
+
+    const mixed = await post({ product_model: 'HH100', single_sets: 2, double_sets: 1, product_variant: 'SINGLE' });
+    assert.deepEqual(sets(mixed), [2, 1, null]);
+    const doubles = await post({ product_model: 'HH350', double_sets: 2 });
+    assert.deepEqual(sets(doubles), [0, 2, 'DOUBLE']);
+
+    // Shown in the job list, to technicians choosing jobs, and on the service report
+    const listed = (await call(sales, 'GET', '/jobs')).find((j) => j.id === mixed.id);
+    assert.deepEqual([listed.single_sets, listed.double_sets], [2, 1]);
+    const open = (await call(tech1, 'GET', '/jobs/available')).find((j) => j.id === mixed.id);
+    assert.deepEqual([open.single_sets, open.double_sets], [2, 1]);
+    const html = await (await raw(sales, `/jobs/${mixed.id}/report.html`)).text();
+    assert.match(html, /SINGLE DOOR <span class="fill">&times; 2 sets<\/span>/);
+    assert.match(html, /DOUBLE DOOR <span class="fill">&times; 1 set<\/span>/);
+
+    // Editing: counts change, an edit that doesn't mention them keeps them, both zero is refused
+    assert.deepEqual(sets(await call(sales, 'PUT', `/jobs/${mixed.id}`, { single_sets: 4, double_sets: 0 })), [4, 0, 'SINGLE']);
+    assert.deepEqual(sets(await call(sales, 'PUT', `/jobs/${mixed.id}`, { description: 'Gate 2' })), [4, 0, 'SINGLE']);
+    await assert.rejects(call(sales, 'PUT', `/jobs/${mixed.id}`, { single_sets: 0 }), /number of door sets/);
+
+    // Other job types don't use sets; switching the type clears or requires them
+    const service = await call(sales, 'POST', '/jobs', { job_type_id: servicing.id, customer_name: 'S', single_sets: 5, product_variant: 'DOUBLE' });
+    assert.deepEqual(sets(service), [null, null, 'DOUBLE']);
+    await assert.rejects(call(sales, 'PUT', `/jobs/${service.id}`, { job_type_id: install.id }), /number of door sets/);
+    assert.deepEqual(sets(await call(sales, 'PUT', `/jobs/${doubles.id}`, { job_type_id: servicing.id })).slice(0, 2), [null, null]);
+
+    // An installation job posted before sets existed can still be edited without them
+    const old = await post({ product_model: 'HH100', single_sets: 1 });
+    db.prepare("UPDATE jobs SET single_sets = NULL, double_sets = NULL, product_variant = 'DOUBLE' WHERE id = ?").run(old.id);
+    const edited = await call(sales, 'PUT', `/jobs/${old.id}`, { description: 'New time', single_sets: 0, double_sets: 0 });
+    assert.deepEqual(sets(edited), [null, null, 'DOUBLE']);
+  } finally {
+    server.close();
+  }
+});
+
+test('incentive is paid for every door set by senior / junior rate, with the limit per set', async () => {
+  const { db, server, call, login } = await setup();
+  try {
+    const admin = await login('admin', 'admin123');
+    const sales = await login('sales1', 'sales123');
+    const users = await call(admin, 'GET', '/users');
+    const [senior, junior] = ['tech1', 'tech2'].map((u) => users.find((x) => x.username === u).id);
+    const types = await call(admin, 'GET', '/job-types');
+    const install = types.find((t) => t.name === 'Installation'); // RM60 / RM40, limit RM200
+    const servicing = types.find((t) => t.name.startsWith('Servicing')); // RM30 / RM20
+    const done = async (body) => {
+      const j = await call(sales, 'POST', '/jobs', { job_type_id: install.id, customer_name: 'Pay Co', technician_ids: [senior, junior], ...body });
+      await finishJob(call, sales, j.id);
+      return call(admin, 'GET', `/jobs/${j.id}`);
+    };
+    const pay = (job) => Object.fromEntries(job.incentive.map((l) => [l.grade, l.base]));
+
+    // Under the limit: each technician gets their rate for every set; single and double pay the same
+    assert.deepEqual(pay(await done({ single_sets: 1 })), { senior: 60, junior: 40 });
+    const three = await done({ single_sets: 2, double_sets: 1 });
+    assert.deepEqual(pay(three), { senior: 180, junior: 120 });
+    assert.deepEqual(three.incentive.map((l) => [l.sets, l.capped]), [[3, false], [3, false]]);
+
+    // Over the limit for one set (RM100 per set against RM80): RM80 x 3 shared equally
+    const capped = await done({ single_sets: 3, incentive_cap: undefined });
+    await call(admin, 'PUT', `/jobs/${capped.id}`, { incentive_cap: 80 });
+    assert.deepEqual(pay(await call(admin, 'GET', `/jobs/${capped.id}`)), { senior: 120, junior: 120 });
+
+    // The job type's RM200 limit is per set, not per job: 5 sets of RM100 are all paid
+    assert.deepEqual(pay(await done({ double_sets: 5 })), { senior: 300, junior: 200 });
+
+    // Extras are not multiplied by the sets
+    const welded = await call(sales, 'POST', '/jobs', { job_type_id: install.id, customer_name: 'Weld Co', technician_ids: [senior], single_sets: 4 });
+    const welding = (await call(admin, 'GET', '/extra-items')).find((e) => /weld/i.test(e.name));
+    await call(sales, 'POST', `/jobs/${welded.id}/extras`, { extra_item_id: welding.id, qty: 1 });
+    await finishJob(call, sales, welded.id);
+    const w = (await call(admin, 'GET', `/jobs/${welded.id}`)).incentive[0];
+    assert.deepEqual([w.base, w.total], [240, 240 + welding.senior_amount]);
+
+    // Warranty cases still pay nothing; other job types and old jobs without sets count once
+    assert.deepEqual(pay(await done({ single_sets: 3, under_warranty: true })), { senior: 0, junior: 0 });
+    assert.deepEqual(pay(await done({ job_type_id: servicing.id, single_sets: 9 })), { senior: 30, junior: 20 });
+    const old = await done({ single_sets: 1 });
+    db.prepare('UPDATE jobs SET single_sets = NULL, double_sets = NULL WHERE id = ?').run(old.id);
+    assert.deepEqual(pay(await call(admin, 'GET', `/jobs/${old.id}`)), { senior: 60, junior: 40 });
+
+    // Once done, only admin changes the sets; the change is recorded
+    await assert.rejects(call(sales, 'PUT', `/jobs/${three.id}`, { single_sets: 9 }), /only admin/);
+    await assert.rejects(call(sales, 'PUT', `/jobs/${old.id}`, { single_sets: 9 }), /only admin/);
+    await call(sales, 'PUT', `/jobs/${three.id}`, { description: 'typo fixed', single_sets: 2, double_sets: 1 });
+    const fixed = await call(admin, 'PUT', `/jobs/${three.id}`, { single_sets: 1, double_sets: 1 });
+    assert.deepEqual(pay(fixed), { senior: 120, junior: 80 });
+    assert.ok(fixed.logs.some((l) => l.action === 'door_sets' && l.note === 'Door sets: 2 single + 1 double → 1 single + 1 double'));
+
+    // The report and the meeting statement show how it was worked out
+    const report = await call(admin, 'GET', '/incentives');
+    const mine = report.technicians.find((t) => t.technician_id === senior).jobs.find((j) => j.job_id === three.id);
+    assert.deepEqual([mine.sets, mine.rate, mine.base], [2, 60, 120]);
+    const statement = statementHtml(report, '2026-12-01 10:00:00');
+    assert.match(statement, /Senior rate RM 60\.00 × 2 door sets = RM 120\.00/);
+    assert.match(statement, /Share of limit for 3 door sets RM 120\.00/);
   } finally {
     server.close();
   }

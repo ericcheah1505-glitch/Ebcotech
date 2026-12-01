@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
+import { doorText } from '@/lib/doors';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { monthRange, niceDate, rm, todayStr } from '@/lib/format';
@@ -98,7 +99,7 @@ export default function Today() {
                     <Card key={j.id}>
                       <span className="font-bold">
                         {j.job_type}
-                        {j.product_model ? ` · ${[j.product_model, j.product_variant].filter(Boolean).join(' ')}` : ''}
+                        {doorText(j) ? ` · ${doorText(j)}` : ''}
                       </span>
                       <span className="text-ink">
                         {niceDate(j.scheduled_date)} {j.scheduled_time ?? ''}

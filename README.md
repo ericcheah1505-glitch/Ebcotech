@@ -51,13 +51,15 @@ While changing the website, `npm run dev` in `web/` gives a live preview at http
 - **Login expiry** – a phone must log in again after 30 minutes without using the app (only counts while the app is closed or in the background). Admin can change this in More → Settings and can log a person out of all phones (More → Staff).
 - **Staff accounts** – admin creates accounts with a **temporary password**; each person must choose their own at first login (More → Change my password any time). Admin resets also give a temporary password. The last active admin can't be switched off or demoted.
 - **Someone leaving** – More → Staff → the person: **Open jobs → Move all to…** hands their unfinished jobs to someone else in one step (reports a technician already submitted stay theirs), then switch **Active** off. All their past jobs, reports, photos and incentive stay.
-- **Installed models** – Incentive tab → Installed models: count of systems installed per model and single/double door for any period. Admin can let salesmen see it (More → Settings).
+- **Door sets** – an installation job (job type with "Install" in its name) needs the number of **single** and **double** door sets, set with + / − buttons (at least 1; installation jobs posted earlier can be edited without). Shown on the job, the technicians' Available jobs list, the jobs table, Excel and the service report. Incentive is paid per set (see Incentive); once a job is done only admin can change its sets, and every change is written in the job history.
+- **Installed models** – Incentive tab → Installed models: count of door sets installed per model and single/double door for any period (a job without a set count counts as 1). Admin can let salesmen see it (More → Settings).
 - **Money is admin-only** – technicians (and salesmen) never see incentive amounts, rates, job limits or adjustments: no Incentive tab, no incentive section on jobs, and the server doesn't even send them. Only the admin sees the Incentive tab, statements and Excel.
 - **Incentive** – per technician on each completed job:
-  `base rate for job type (senior or junior)` + `extra situations x qty (welding, after-hours, outstation…, senior/junior amounts)` + `admin adjustments with reason` (for one-off special cases, can be negative).
+  `base rate for job type (senior or junior) x door sets` + `extra situations x qty (welding, after-hours, outstation…, senior/junior amounts)` + `admin adjustments with reason` (for one-off special cases, can be negative).
   Technician grade is frozen at completion, so promotions don't change past incentive. Rates are edited under More > Job types & incentive rates.
   - **Under warranty** jobs pay no incentive. When posting a job, the app checks for earlier jobs at the same customer/address still in warranty and switches this on automatically. Staff can switch it off.
-  - **Job limit**: a job type (or one job) can have a maximum total. If the technicians' rates add up to more than that, for example heavy glass needing 3–5 people, the limit is shared equally. Welding is paid per person on top.
+  - **Door sets** (installations): the senior / junior rate is paid to each technician for **every door set**; single and double doors pay the same. Extras (welding) and adjustments are not multiplied. A job without a set count counts as 1.
+  - **Limit**: a job type (or one job) can have a maximum. For installations it is **per door set** (RM200): if the technicians' rates for one set add up to more, for example heavy glass needing 3–5 people, the limit × number of sets is shared equally. For other job types it is per job. Welding is paid per person on top.
   - Inspection is done by the salesman, so its rate is RM0.
 
 ## Tests

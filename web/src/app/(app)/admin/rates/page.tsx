@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { usesDoorSets } from '@/lib/doors';
 import { api } from '@/lib/api';
 import { rm } from '@/lib/format';
 import type { ExtraItem, JobType } from '@/lib/types';
@@ -52,6 +53,7 @@ export default function Rates() {
   };
 
   if (edit) {
+    const perSet = edit.kind === 'type' && usesDoorSets(edit.name);
     const set = (p: Partial<Editing>) => setEdit({ ...edit, ...p } as Editing);
     return (
       <>
@@ -75,17 +77,20 @@ export default function Rates() {
           )}
           <div className="flex gap-2">
             <div className="flex-1">
-              <Field label="Senior tech (RM)" value={edit.senior} onChange={(v) => set({ senior: v })} inputMode="decimal" />
+              <Field label={perSet ? 'Senior, per door set (RM)' : 'Senior tech (RM)'} value={edit.senior} onChange={(v) => set({ senior: v })} inputMode="decimal" />
             </div>
             <div className="flex-1">
-              <Field label="Junior tech (RM)" value={edit.junior} onChange={(v) => set({ junior: v })} inputMode="decimal" />
+              <Field label={perSet ? 'Junior, per door set (RM)' : 'Junior tech (RM)'} value={edit.junior} onChange={(v) => set({ junior: v })} inputMode="decimal" />
             </div>
           </div>
           {edit.kind === 'type' && (
             <>
-              <Field label="Job limit (RM, optional)" value={edit.cap} onChange={(v) => set({ cap: v })} inputMode="decimal" placeholder="Blank = no limit" />
+              <Field label={perSet ? 'Limit per door set (RM, optional)' : 'Job limit (RM, optional)'} value={edit.cap} onChange={(v) => set({ cap: v })} inputMode="decimal" placeholder="Blank = no limit" />
               <Muted>
-                If the technicians&apos; rates add up to more than this limit (e.g. heavy glass needing 3-5 people), the limit is shared equally instead. Welding and other extras are not part of the limit.
+                {perSet
+                  ? 'Each technician earns their rate for every door set. If the team’s rates for one set add up to more than this limit (e.g. heavy glass needing 3-5 people), the limit × number of sets is shared equally instead.'
+                  : 'If the technicians’ rates add up to more than this limit (e.g. heavy glass needing 3-5 people), the limit is shared equally instead.'}{' '}
+                Welding and other extras are not part of the limit.
               </Muted>
             </>
           )}
@@ -129,8 +134,9 @@ export default function Rates() {
                 <Card className={cx(!t.active && 'opacity-50')}>
                   <span className="font-bold text-ink">{t.name}</span>
                   <Muted>
-                    Senior {rm(t.senior_rate)} · Junior {rm(t.junior_rate)} · Warranty {t.warranty_months} mth · {t.team_size} technician{t.team_size === 1 ? '' : 's'}
-                    {t.incentive_cap != null ? ` · Job limit ${rm(t.incentive_cap)}` : ''}
+                    Senior {rm(t.senior_rate)} · Junior {rm(t.junior_rate)}
+                    {usesDoorSets(t.name) ? ' per door set' : ''} · Warranty {t.warranty_months} mth · {t.team_size} technician{t.team_size === 1 ? '' : 's'}
+                    {t.incentive_cap != null ? ` · ${usesDoorSets(t.name) ? 'Limit per set' : 'Job limit'} ${rm(t.incentive_cap)}` : ''}
                   </Muted>
                 </Card>
               </button>

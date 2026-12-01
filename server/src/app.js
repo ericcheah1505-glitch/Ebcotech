@@ -24,6 +24,7 @@ import { incentiveWorkbook, installedWorkbook, jobsWorkbook } from './exports.js
 import { STATEMENT_PDF_OPTIONS, statementHtml } from './statement.js';
 import { addDays, isValidDate, nowStamp, today } from './dates.js';
 import { isSignatureImage, signatureError } from './validate.js';
+import { hasSets, MAX_DOOR_SETS, setsText, usesDoorSets, variantFromSets } from './doors.js';
 import { callbacksDue, FOLLOWUP_STATUSES, followupItem, followups, followupStatusOf, setFollowup } from './warranty.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -454,7 +455,7 @@ export function createApp(db, { photosDir = path.resolve(process.env.DATA_DIR ||
       const rows = db
         .prepare(
           `SELECT j.id, j.job_no, jt.name AS job_type, j.scheduled_date, j.scheduled_time, j.address, j.product_model,
-                  j.product_variant, j.outstation, ${TEAM_SQL} AS team_size,
+                  j.product_variant, j.single_sets, j.double_sets, j.outstation, ${TEAM_SQL} AS team_size,
                   (SELECT GROUP_CONCAT(u.name, ', ') FROM job_technicians x JOIN users u ON u.id = x.user_id WHERE x.job_id = j.id) AS taken_by,
                   (SELECT COUNT(*) FROM job_technicians x WHERE x.job_id = j.id) AS taken
            FROM jobs j JOIN job_types jt ON jt.id = j.job_type_id
@@ -541,6 +542,7 @@ export function createApp(db, { photosDir = path.resolve(process.env.DATA_DIR ||
       const b = req.body || {};
       validateJob(b);
       const warranty = warrantyMonths(b.warranty_months);
+      const sets = doorSets(db, b);
       const followup = b.warranty_followup_job_id ? followupJob(req, b.warranty_followup_job_id) : null;
       const techIds = (b.technician_ids || []).map(Number);
       const status = techIds.length ? 'assigned' : 'pending';
@@ -548,8 +550,9 @@ export function createApp(db, { photosDir = path.resolve(process.env.DATA_DIR ||
       const { lastInsertRowid } = db
         .prepare(
           `INSERT INTO jobs (job_type_id, customer_name, customer_phone, address, description, scheduled_date,
-             scheduled_time, status, salesman_id, created_by, under_warranty, incentive_cap, warranty_months, team_size)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+             scheduled_time, status, salesman_id, created_by, under_warranty, incentive_cap, warranty_months, team_size,
+             single_sets, double_sets)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           b.job_type_id,
@@ -565,12 +568,15 @@ export function createApp(db, { photosDir = path.resolve(process.env.DATA_DIR ||
           b.under_warranty ? 1 : 0,
           req.user.role === 'admin' ? optNum(b.incentive_cap) : null,
           warranty,
-          req.user.role === 'admin' ? teamSize(b.team_size) : null
+          req.user.role === 'admin' ? teamSize(b.team_size) : null,
+          sets.single_sets,
+          sets.double_sets
         );
       const id = Number(lastInsertRowid);
       const jobNo = assignJobNo(db, id);
       setTechnicians(db, id, techIds);
       setReportFields(db, id, b, POSTING_FIELDS);
+      applyDoorVariant(db, id, sets);
       logJob(db, id, req.user.id, 'created');
       if (followup) {
         logJob(db, id, req.user.id, 'warranty', `From the warranty follow-up of ${followup.job_no}`);
@@ -587,10 +593,16 @@ export function createApp(db, { photosDir = path.resolve(process.env.DATA_DIR ||
       const job = loadJob(db, req);
       const b = { ...job, ...req.body };
       validateJob(b);
+      const sets = doorSets(db, b, job);
+      const setsChanged = (sets.single_sets ?? 0) !== (job.single_sets ?? 0) || (sets.double_sets ?? 0) !== (job.double_sets ?? 0);
+      // The sets decide the incentive, so once the job is done only admin may change them.
+      if (setsChanged && job.status === 'completed' && req.user.role !== 'admin') {
+        fail(403, 'This job is already done – only admin can change the number of door sets');
+      }
       db.prepare(
         `UPDATE jobs SET job_type_id = ?, customer_name = ?, customer_phone = ?, address = ?, description = ?,
            scheduled_date = ?, scheduled_time = ?, salesman_id = ?, warranty_months = ?, under_warranty = ?,
-           incentive_cap = ?, team_size = ?, updated_at = ? WHERE id = ?`
+           incentive_cap = ?, team_size = ?, single_sets = ?, double_sets = ?, updated_at = ? WHERE id = ?`
       ).run(
         b.job_type_id,
         b.customer_name,
@@ -604,6 +616,8 @@ export function createApp(db, { photosDir = path.resolve(process.env.DATA_DIR ||
         b.under_warranty ? 1 : 0,
         req.user.role === 'admin' ? optNum(b.incentive_cap) : job.incentive_cap,
         req.user.role === 'admin' ? teamSize(b.team_size) : job.team_size,
+        sets.single_sets,
+        sets.double_sets,
         nowStamp(),
         job.id
       );
@@ -620,7 +634,9 @@ export function createApp(db, { photosDir = path.resolve(process.env.DATA_DIR ||
         }
       }
       setReportFields(db, job.id, req.body, POSTING_FIELDS);
+      applyDoorVariant(db, job.id, sets);
       logJob(db, job.id, req.user.id, 'edited');
+      if (setsChanged) logJob(db, job.id, req.user.id, 'door_sets', `Door sets: ${setsText(job) || 'not recorded'} → ${setsText(sets) || 'not recorded'}`);
       const warrantyNote = refreshWarranty(db, job.id); // completed jobs only
       if (warrantyNote) logJob(db, job.id, req.user.id, 'warranty', warrantyNote);
       return jobDetail(db, db.prepare('SELECT * FROM jobs WHERE id = ?').get(job.id), req.user);
@@ -1289,6 +1305,30 @@ function validateJob(b) {
   if (!b.customer_name || !b.job_type_id) fail(400, 'Customer name and job type are required');
   if (b.scheduled_date && !isValidDate(b.scheduled_date)) fail(400, 'Date must be YYYY-MM-DD');
   if (b.scheduled_time && !/^\d{2}:\d{2}$/.test(b.scheduled_time)) fail(400, 'Time must be HH:MM');
+}
+
+// Installation jobs need the number of door sets (single and/or double). Returns the two counts to store,
+// both empty for other job types. before = the job as it was, when editing: an installation job posted before
+// sets were counted can still be edited without them.
+function doorSets(db, b, before = null) {
+  const none = { single_sets: null, double_sets: null };
+  const type = db.prepare('SELECT name FROM job_types WHERE id = ?').get(b.job_type_id);
+  if (!usesDoorSets(type?.name)) return none;
+  const count = (v) => {
+    if (v === undefined || v === null || v === '') return 0;
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < 0 || n > MAX_DOOR_SETS) fail(400, `Door sets must be a whole number from 0 to ${MAX_DOOR_SETS}`);
+    return n;
+  };
+  const sets = { single_sets: count(b.single_sets), double_sets: count(b.double_sets) };
+  if (hasSets(sets)) return sets;
+  if (before && before.job_type_id === Number(b.job_type_id) && !hasSets(before)) return none;
+  return fail(400, 'Please enter the number of door sets (single and/or double)');
+}
+
+function applyDoorVariant(db, jobId, sets) {
+  if (!hasSets(sets)) return;
+  db.prepare('UPDATE jobs SET product_variant = ? WHERE id = ?').run(variantFromSets(sets.single_sets, sets.double_sets), jobId);
 }
 
 function setTechnicians(db, jobId, ids) {

@@ -44,3 +44,6 @@ export const STATUS_COLOR: Record<JobStatus, string> = {
   completed: '#16A34A',
   cancelled: '#DC2626',
 };
+
+// Inspection / survey jobs can also print an inspection report (same content as the job report).
+export const isInspectionType = (jobTypeName?: string | null) => /inspect/i.test(jobTypeName ?? '');

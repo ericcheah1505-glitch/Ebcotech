@@ -74,6 +74,9 @@ function checkins(job) {
   return rows.length ? `<br/>Site check-in: ${rows.map((t) => `${esc(t.name)} ${time(t.checked_in_at)}`).join(' · ')}` : '';
 }
 
+// Inspection / survey jobs can also print the same report headed INSPECTION REPORT.
+export const isInspectionJob = (job) => /inspect/i.test(job.job_type ?? '');
+
 const PHOTOS_PER_PAGE = 4;
 const PHOTO_GROUPS = [
   { stage: 'before', title: 'BEFORE SERVICE', label: 'Before', color: '#B45309' },
@@ -82,7 +85,7 @@ const PHOTO_GROUPS = [
 ];
 
 // Attachments: Before-service photos, then After-service photos, 4 per A4 page with descriptions.
-function attachmentsHtml(job, photos) {
+function attachmentsHtml(job, photos, inspection = false) {
   const pages = [];
   for (const group of PHOTO_GROUPS) {
     const items = photos.filter((ph) => (group.stage ? ph.stage === group.stage : ph.stage !== 'before' && ph.stage !== 'after'));
@@ -97,7 +100,7 @@ function attachmentsHtml(job, photos) {
     <div class="attach">
       <div class="attach-head">
         <img class="attach-logo" src="${LOGO_DATA_URI}"/>
-        <div>Service Report No. <b class="red">${esc(job.job_no)}</b> · ${esc(job.customer_name)}</div>
+        <div>${inspection ? 'Inspection' : 'Service'} Report No. <b class="red">${esc(job.job_no)}</b> · ${esc(job.customer_name)}</div>
       </div>
       <div class="stage" style="color:${group.color};border-color:${group.color}">
         ATTACHMENT – ${group.title}${of > 1 ? ` <span class="muted">(page ${page} of ${of})</span>` : ''}
@@ -119,7 +122,8 @@ function attachmentsHtml(job, photos) {
 }
 
 // job = the job detail the API returns (technicians, extras, photos…); photos = [{data_uri, caption, stage}]
-export function reportHtml(job, photos = []) {
+// options.inspection: the same report headed INSPECTION REPORT (for inspection jobs).
+export function reportHtml(job, photos = [], { inspection = false } = {}) {
   const acc = job.accessories ?? {};
   // Technicians no longer fill in accessories; only older jobs that recorded them show the section.
   const hasAccessories =
@@ -210,7 +214,7 @@ export function reportHtml(job, photos = []) {
       </div>
     </div>
     <div class="title">
-      <h1>SERVICE REPORT</h1>
+      <h1>${inspection ? 'INSPECTION' : 'SERVICE'} REPORT</h1>
       <div class="no">No. <b>${esc(job.job_no)}</b></div>
     </div>
     <table class="form">
@@ -251,17 +255,17 @@ export function reportHtml(job, photos = []) {
         ? `<div class="muted" style="margin-top:6px">Attached: ${photos.filter((ph) => ph.stage === 'before').length} before-service and ${photos.filter((ph) => ph.stage === 'after').length} after-service photo(s) on the following page(s).</div>`
         : ''
     }
-    ${attachmentsHtml(job, photos)}
+    ${attachmentsHtml(job, photos, inspection)}
   </body></html>`;
 }
 
 // On-screen version for reviewing before the salesman signs: marked as a preview, scaled for a
 // phone, attachment pages separated by a dashed line instead of page breaks.
-export function previewHtml(job, photos) {
+export function previewHtml(job, photos, options = {}) {
   const banner = job.salesman_signature
     ? ''
     : `<div style="position:sticky;top:0;z-index:9;background:#B45309;color:#fff;font:700 14px Arial;padding:8px 12px;margin:-22px -28px 12px">PREVIEW – not signed by salesman yet</div>`;
-  return reportHtml(job, photos)
+  return reportHtml(job, photos, options)
     .replace('<head>', '<head><meta name="viewport" content="width=820, user-scalable=yes"/>')
     .replace('<body>', `<body style="margin:22px 28px">${banner}`)
     .replace(/\.attach \{ page-break-before: always;/, '.attach { margin-top: 28px; border-top: 3px dashed #bbb; padding-top: 16px; page-break-before: always;');

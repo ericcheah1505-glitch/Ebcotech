@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, apiBlob } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { hasSets, setsText } from '@/lib/doors';
-import { niceDate, niceDateTime, rm, todayStr } from '@/lib/format';
+import { isInspectionType, niceDate, niceDateTime, rm, todayStr } from '@/lib/format';
 import type { ExtraItem, JobDetail, User } from '@/lib/types';
 import { JobPhotos } from './JobPhotos';
 import { ReportPreview } from './ReportPreview';
@@ -20,10 +20,13 @@ type Panel = null | 'kiv' | 'complete' | 'extra' | 'adjust' | 'reschedule';
 type PdfCache = { key: string; file: Promise<File> } | null;
 
 // The PDF is made on the server; fetched once per version of the report and reused for Share/Print.
-function getPdf(job: JobDetail, ref: { current: PdfCache }) {
+// inspection = the inspection report of an inspection job (same content, other heading).
+function getPdf(job: JobDetail, ref: { current: PdfCache }, inspection = false) {
   const key = `${job.id}|${job.salesman_signed_at}|${job.photos.length}|${job.status}`;
   if (ref.current?.key !== key) {
-    const file = apiBlob(`/jobs/${job.id}/report.pdf`).then((b) => new File([b], `Service-Report-${job.job_no}.pdf`, { type: 'application/pdf' }));
+    const file = apiBlob(`/jobs/${job.id}/report.pdf${inspection ? '?type=inspection' : ''}`).then(
+      (b) => new File([b], `${inspection ? 'Inspection' : 'Service'}-Report-${job.job_no}.pdf`, { type: 'application/pdf' })
+    );
     ref.current = { key, file };
     file.catch(() => {
       if (ref.current?.key === key) ref.current = null;
@@ -40,6 +43,7 @@ export function JobView({ id, onChanged }: { id: number; onChanged?: () => void 
   const [busy, setBusy] = useState(false);
   const [signing, setSigning] = useState<null | 'customer' | 'salesman' | 'technician'>(null);
   const [reviewing, setReviewing] = useState(false); // salesman reviews the full report before signing
+  const [viewingInspection, setViewingInspection] = useState(false);
   const [techSig, setTechSig] = useState<string | null>(null);
   const [custComment, setCustComment] = useState('');
   const [nightWork, setNightWork] = useState(false);
@@ -62,6 +66,7 @@ export function JobView({ id, onChanged }: { id: number; onChanged?: () => void 
   const [allTechs, setAllTechs] = useState<User[]>([]);
   const [doneWarranty, setDoneWarranty] = useState(''); // '' = job type default
   const pdfRef = useRef<PdfCache>(null);
+  const inspectionPdfRef = useRef<PdfCache>(null);
 
   const setJob = useCallback(
     (j: JobDetail) => {
@@ -95,7 +100,10 @@ export function JobView({ id, onChanged }: { id: number; onChanged?: () => void 
   // Once signed, prepare the PDF in the background so Share opens the share menu straight away
   // (phones only allow it right after a tap).
   useEffect(() => {
-    if (job?.salesman_signature && (job.status === 'completed' || job.submitted_at)) getPdf(job, pdfRef).catch(() => {});
+    if (job?.salesman_signature && (job.status === 'completed' || job.submitted_at)) {
+      getPdf(job, pdfRef).catch(() => {});
+      if (isInspectionType(job.job_type)) getPdf(job, inspectionPdfRef, true).catch(() => {});
+    }
   }, [job]);
 
   if (!job || !user) return <Loading />;
@@ -165,15 +173,15 @@ export function JobView({ id, onChanged }: { id: number; onChanged?: () => void 
     setAllTechs(users.filter((u) => u.role === 'technician' && u.active));
   };
 
-  const fileName = `Service-Report-${job.job_no}.pdf`;
-  const pdfFile = () => getPdf(job, pdfRef);
-  const sharePdf = async () => {
+  const isInspection = isInspectionType(job.job_type);
+  const sharePdf = async (inspection = false) => {
+    const fileName = `${inspection ? 'Inspection' : 'Service'}-Report-${job.job_no}.pdf`;
     setBusy(true);
     try {
-      const file = await pdfFile();
+      const file = await getPdf(job, inspection ? inspectionPdfRef : pdfRef, inspection);
       if (navigator.canShare?.({ files: [file] })) {
         try {
-          await navigator.share({ files: [file], title: `Service report ${job.job_no}` });
+          await navigator.share({ files: [file], title: `${inspection ? 'Inspection' : 'Service'} report ${job.job_no}` });
           return;
         } catch (e: any) {
           if (e?.name === 'AbortError') return; // closed the share menu
@@ -186,12 +194,13 @@ export function JobView({ id, onChanged }: { id: number; onChanged?: () => void 
       setBusy(false);
     }
   };
-  const printPdf = async () => {
+  const printPdf = async (inspection = false) => {
     const tab = window.open('', '_blank');
     try {
-      const url = URL.createObjectURL(await pdfFile());
+      const file = await getPdf(job, inspection ? inspectionPdfRef : pdfRef, inspection);
+      const url = URL.createObjectURL(file);
       if (tab) tab.location.href = url;
-      else saveBlob(await pdfFile(), fileName);
+      else saveBlob(file, file.name);
     } catch (e: any) {
       tab?.close();
       alert(e.message);
@@ -373,11 +382,20 @@ export function JobView({ id, onChanged }: { id: number; onChanged?: () => void 
         {open && <Button variant="secondary" title="Mark KIV (waiting confirmation)" onPress={() => setPanel(panel === 'kiv' ? null : 'kiv')} />}
         {isStaff && job.status === 'kiv' && <Button title="✓ Customer confirmed – schedule job" onPress={openConfirmKiv} />}
         {canWork && <Button variant="secondary" title="+ Extra situation (welding etc.)" onPress={() => setPanel(panel === 'extra' ? null : 'extra')} />}
-        {hasReport && !job.salesman_signature && <Muted>The service report can be shared or printed once the salesman has signed it.</Muted>}
+        {isInspection && isStaff && hasReport && <Button variant="secondary" title="👁 View inspection report" onPress={() => setViewingInspection(true)} />}
+        {hasReport && !job.salesman_signature && (
+          <Muted>{isInspection ? 'The job report and the inspection report' : 'The service report'} can be shared or printed once the salesman has signed it.</Muted>
+        )}
         {hasReport && !!job.salesman_signature && (
           <>
-            <Button variant="secondary" title="📤 Share service report (PDF)" loading={busy} onPress={sharePdf} />
-            <Button variant="secondary" title="🖨 Print / Save as PDF" onPress={printPdf} />
+            <Button variant="secondary" title={isInspection ? '📤 Share job report (PDF)' : '📤 Share service report (PDF)'} loading={busy} onPress={() => sharePdf()} />
+            <Button variant="secondary" title={isInspection ? '🖨 Print job report / Save as PDF' : '🖨 Print / Save as PDF'} onPress={() => printPdf()} />
+            {isInspection && (
+              <>
+                <Button variant="secondary" title="📤 Share inspection report (PDF)" loading={busy} onPress={() => sharePdf(true)} />
+                <Button variant="secondary" title="🖨 Print inspection report / Save as PDF" onPress={() => printPdf(true)} />
+              </>
+            )}
           </>
         )}
         {isStaff && canWork && <Button variant="danger" title="Cancel job" onPress={() => confirm('Cancel this job?') && setStatus('cancelled')} />}
@@ -640,6 +658,7 @@ export function JobView({ id, onChanged }: { id: number; onChanged?: () => void 
             : undefined
         }
       />
+      {isInspection && <ReportPreview job={job} inspection visible={viewingInspection} onClose={() => setViewingInspection(false)} />}
       <SignaturePad
         visible={signing !== null}
         header={signing === 'salesman' ? <SignatureSlots job={job} show={['technician', 'customer']} compact /> : null}

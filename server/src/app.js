@@ -19,7 +19,7 @@ import {
 import { incentiveReport, jobIncentive } from './incentive.js';
 import { installedSummary } from './reports.js';
 import { getSettings, idleLabel, saveSettings } from './settings.js';
-import { previewHtml, reportHtml, reportPdf } from './report.js';
+import { isInspectionJob, previewHtml, reportHtml, reportPdf } from './report.js';
 import { incentiveWorkbook, installedWorkbook, jobsWorkbook } from './exports.js';
 import { STATEMENT_PDF_OPTIONS, statementHtml } from './statement.js';
 import { addDays, isValidDate, nowStamp, today } from './dates.js';
@@ -769,12 +769,22 @@ export function createApp(db, { photosDir = path.resolve(process.env.DATA_DIR ||
         data_uri: `data:${mimeFor(p.file_name)};base64,${fs.readFileSync(photoPath(photosDir, jobId, p.file_name)).toString('base64')}`,
       }));
 
+  // ?type=inspection gives the inspection report: the same content under another heading, only for
+  // inspection jobs. It is made separately from the job report.
+  const reportOptions = (req, job) => {
+    const type = req.query.type;
+    if (type === undefined) return { inspection: false };
+    if (type !== 'inspection') fail(400, 'Unknown report type');
+    if (!isInspectionJob(job)) fail(400, 'Only inspection jobs have an inspection report');
+    return { inspection: true };
+  };
+
   // Preview for checking before the salesman signs (anyone who can open the job).
   app.get(
     '/api/jobs/:id/report.html',
     wrap((req, res) => {
       const job = jobDetail(db, loadJob(db, req), req.user);
-      res.type('html').send(previewHtml(job, reportPhotos(job.id)));
+      res.type('html').send(previewHtml(job, reportPhotos(job.id), reportOptions(req, job)));
     })
   );
 
@@ -783,10 +793,11 @@ export function createApp(db, { photosDir = path.resolve(process.env.DATA_DIR ||
     '/api/jobs/:id/report.pdf',
     wrapAsync(async (req, res) => {
       const job = jobDetail(db, loadJob(db, req), req.user);
-      if (!job.salesman_signature) fail(403, 'The service report can be shared or printed once the salesman has signed it');
-      const pdf = await reportPdf(reportHtml(job, reportPhotos(job.id)));
+      const options = reportOptions(req, job);
+      if (!job.salesman_signature) fail(403, `The ${options.inspection ? 'inspection' : 'service'} report can be shared or printed once the salesman has signed it`);
+      const pdf = await reportPdf(reportHtml(job, reportPhotos(job.id), options));
       res.set('Content-Type', 'application/pdf');
-      res.set('Content-Disposition', `${req.query.download ? 'attachment' : 'inline'}; filename="Service-Report-${job.job_no}.pdf"`);
+      res.set('Content-Disposition', `${req.query.download ? 'attachment' : 'inline'}; filename="${options.inspection ? 'Inspection' : 'Service'}-Report-${job.job_no}.pdf"`);
       res.send(pdf);
     })
   );

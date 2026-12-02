@@ -1380,3 +1380,51 @@ test('incentive is paid for every door set by senior / junior rate, with the lim
     server.close();
   }
 });
+
+test('inspection jobs can also generate an inspection report: same content, own heading and file, made separately', async () => {
+  const { server, call, login, raw } = await setup();
+  try {
+    const admin = await login('admin', 'admin123');
+    const sales = await login('sales1', 'sales123');
+    const tech1 = await login('tech1', 'tech123');
+    const t1 = (await call(admin, 'GET', '/users')).find((u) => u.username === 'tech1').id;
+    const types = await call(admin, 'GET', '/job-types');
+    const inspection = types.find((t) => /inspect/i.test(t.name));
+    const servicing = types.find((t) => t.name.startsWith('Servicing'));
+    const job = await call(sales, 'POST', '/jobs', { job_type_id: inspection.id, customer_name: 'Survey Co', address: 'Lot 9', technician_ids: [t1] });
+    await call(tech1, 'POST', `/jobs/${job.id}/submit-report`, { work_done: 'Measured the opening 2.4m x 2.1m' });
+
+    // Preview: the job report keeps its heading; the inspection report has its own, with the same content
+    const jobReport = await (await raw(sales, `/jobs/${job.id}/report.html`)).text();
+    const inspReport = await (await raw(sales, `/jobs/${job.id}/report.html?type=inspection`)).text();
+    assert.match(jobReport, /<h1>SERVICE REPORT<\/h1>/);
+    assert.match(inspReport, /<h1>INSPECTION REPORT<\/h1>/);
+    assert.doesNotMatch(inspReport, /SERVICE REPORT/);
+    for (const html of [jobReport, inspReport]) {
+      assert.match(html, /Survey Co/);
+      assert.match(html, /Measured the opening 2\.4m x 2\.1m/);
+    }
+    // The assigned technician may open it too; a technician not on the job may not
+    assert.match(await (await raw(tech1, `/jobs/${job.id}/report.html?type=inspection`)).text(), /INSPECTION REPORT/);
+
+    // PDFs need the salesman's signature, then each comes as its own file
+    await assert.rejects(call(sales, 'GET', `/jobs/${job.id}/report.pdf?type=inspection`), /signed/);
+    await call(sales, 'POST', `/jobs/${job.id}/salesman-signature`, { signature: SIG });
+    const jobPdf = await raw(sales, `/jobs/${job.id}/report.pdf`);
+    const inspPdf = await raw(sales, `/jobs/${job.id}/report.pdf?type=inspection`);
+    assert.match(jobPdf.headers.get('content-disposition'), new RegExp(`Service-Report-${job.job_no}\.pdf`));
+    assert.match(inspPdf.headers.get('content-disposition'), new RegExp(`Inspection-Report-${job.job_no}\.pdf`));
+    for (const res of [jobPdf, inspPdf]) {
+      assert.equal(res.status, 200);
+      assert.equal(Buffer.from(await res.arrayBuffer()).subarray(0, 4).toString(), '%PDF');
+    }
+
+    // Only inspection jobs have one; unknown types are refused
+    const service = await call(sales, 'POST', '/jobs', { job_type_id: servicing.id, customer_name: 'Service Co' });
+    await assert.rejects(call(sales, 'GET', `/jobs/${service.id}/report.pdf?type=inspection`), /Only inspection jobs/);
+    await assert.rejects(call(sales, 'GET', `/jobs/${job.id}/report.html?type=other`), /Unknown report type/);
+    assert.match(await (await raw(sales, `/jobs/${service.id}/report.html`)).text(), /SERVICE REPORT/);
+  } finally {
+    server.close();
+  }
+});

@@ -10,7 +10,19 @@ const PAGE_WIDTH = 820;
 
 // The service report exactly as the customer will get it (with Before/After photos), so the
 // salesman can check everything before signing. Without onSign it is view-only (other staff).
-export function ReportPreview({ job, visible, onClose, onSign }: { job: JobDetail; visible: boolean; onClose: () => void; onSign?: () => void }) {
+export function ReportPreview({
+  job,
+  visible,
+  onClose,
+  onSign,
+  inspection,
+}: {
+  job: JobDetail;
+  visible: boolean;
+  onClose: () => void;
+  onSign?: () => void;
+  inspection?: boolean; // the inspection report (inspection jobs): same content, other heading
+}) {
   const [html, setHtml] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [scale, setScale] = useState(1);
@@ -20,7 +32,7 @@ export function ReportPreview({ job, visible, onClose, onSign }: { job: JobDetai
   useEffect(() => {
     if (!visible) return;
     let alive = true;
-    apiText(`/jobs/${job.id}/report.html`)
+    apiText(`/jobs/${job.id}/report.html${inspection ? '?type=inspection' : ''}`)
       .then((h) => alive && setHtml(h))
       .catch((e) => alive && setError(e.message));
     return () => {
@@ -28,7 +40,7 @@ export function ReportPreview({ job, visible, onClose, onSign }: { job: JobDetai
       setHtml(null);
       setError(null);
     };
-  }, [visible, job]);
+  }, [visible, job, inspection]);
 
   useEffect(() => {
     const box = boxRef.current;
@@ -44,14 +56,14 @@ export function ReportPreview({ job, visible, onClose, onSign }: { job: JobDetai
   return (
     <Overlay>
       <div className="border-b border-line bg-white p-3">
-        <div className="text-[17px] font-bold">{onSign ? 'Review report' : 'Report'} {job.job_no}</div>
+        <div className="text-[17px] font-bold">{inspection ? (onSign ? 'Review inspection report' : 'Inspection report') : onSign ? 'Review report' : 'Report'} {job.job_no}</div>
         <div className="text-muted">Scroll through the report and photos{onSign ? ', then sign' : ''}. Pinch to zoom.</div>
       </div>
       <div ref={boxRef} className="flex-1 overflow-auto bg-[#d1d5db] py-2">
         {html ? (
           <div className="mx-auto bg-white shadow" style={{ width: PAGE_WIDTH * scale, height: height * scale }}>
             <iframe
-              title="Service report preview"
+              title={inspection ? 'Inspection report preview' : 'Service report preview'}
               srcDoc={html}
               sandbox="allow-same-origin"
               scrolling="no"
